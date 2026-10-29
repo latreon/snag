@@ -1,0 +1,291 @@
+"""Snag for the browser: a small local server that downloads YouTube videos with yt-dlp."""
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+PORT = 8080
+JOB_LIFETIME = 3600
+# Browsers can request a download link twice, so the file stays for a while after the first send.
+FILE_LIFETIME = 300
+WEB = Path(__file__).resolve().parent
+PAGES = {
+    "/": WEB / "index.html",
+    "/about": WEB.parent / "docs" / "index.html",
+    "/icon.png": WEB.parent / "docs" / "icon.png",
+    "/screenshot.png": WEB.parent / "docs" / "screenshot.png",
+}
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png"}
+FORMAT_ID = re.compile(r"^[0-9A-Za-z_-]+$")
+PROGRESS_TEMPLATE = "download:PROG|%(info.format_id)s|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s"
+
+# yt-dlp needs ffmpeg and deno from Homebrew, which a short PATH can miss.
+os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
+TOOL = shutil.which("yt-dlp")
+WORK_FOLDER = Path(tempfile.mkdtemp(prefix="snag-web-"))
+
+jobs = {}
+jobs_lock = threading.Lock()
+
+
+class AppError(Exception):
+    pass
+
+
+def is_youtube(url):
+    parts = urlparse(url)
+    host = parts.hostname or ""
+    return parts.scheme in ("http", "https") and (host in ("youtu.be", "youtube.com") or host.endswith(".youtube.com"))
+
+
+def last_error(output):
+    errors = [line[7:] for line in output.splitlines() if line.startswith("ERROR: ")]
+    return errors[-1] if errors else None
+
+
+def look_up(url):
+    if not TOOL:
+        raise AppError("yt-dlp is missing. Install it with: brew install yt-dlp")
+    result = subprocess.run([TOOL, "-J", "--no-playlist", "--no-warnings", "--", url], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise AppError(last_error(result.stderr) or "Could not read this video.")
+    return parse(json.loads(result.stdout))
+
+
+def parse(info):
+    formats = info.get("formats") or []
+
+    def size(format):
+        return format.get("filesize") or format.get("filesize_approx") or 0
+
+    def codec(format, key):
+        return format.get(key) or "none"
+
+    # yt-dlp ranks resolution by the smaller side, which keeps vertical videos correct.
+    def resolution(format):
+        return min(format.get("width") or 0, format.get("height") or 0)
+
+    # H.264 plays everywhere. YouTube has no H.264 above 1080p, and AV1 plays on newer Apple devices.
+    def rank(format):
+        video_codec = codec(format, "vcodec")
+        if video_codec.startswith("avc1"):
+            return 2
+        return 1 if video_codec.startswith("av01") else 0
+
+    audio_bytes = max((size(format) for format in formats if codec(format, "vcodec") == "none" and codec(format, "acodec") != "none"), default=0)
+    videos = [format for format in formats if codec(format, "vcodec") != "none" and resolution(format) >= 144]
+    qualities = []
+    for value in sorted({resolution(format) for format in videos}, reverse=True):
+        best = max((format for format in videos if resolution(format) == value), key=lambda format: (rank(format), size(format)))
+        has_audio = codec(best, "acodec") != "none"
+        video_bytes = size(best)
+        qualities.append({
+            "resolution": value,
+            "formatId": best["format_id"],
+            "hasAudio": has_audio,
+            "bytes": video_bytes + (0 if has_audio else audio_bytes) if video_bytes else None,
+        })
+    qualities.append({"resolution": None, "formatId": "audio", "hasAudio": True, "bytes": None})
+
+    return {
+        "title": info.get("title") or "Untitled",
+        "channel": info.get("channel") or info.get("uploader") or "",
+        "duration": int(info.get("duration") or 0),
+        "thumbnail": info.get("thumbnail"),
+        "qualities": qualities,
+    }
+
+
+def start_job(url, format_id, has_audio):
+    remove_old_jobs()
+    job_id = uuid.uuid4().hex
+    folder = WORK_FOLDER / job_id
+    arguments = [TOOL, "--no-playlist", "--newline", "--no-simulate", "--progress",
+                 "--print", "after_move:filepath",
+                 "--progress-template", PROGRESS_TEMPLATE,
+                 "--progress-template", "postprocess:POST",
+                 "-P", str(folder), "-P", "temp:" + str(folder / "partial"),
+                 "-o", "%(title)s.%(ext)s"]
+    if format_id == "audio":
+        arguments += ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
+    elif has_audio:
+        arguments += ["-f", format_id]
+    else:
+        arguments += ["-f", f"{format_id}+ba[ext=m4a]/{format_id}+ba", "--merge-output-format", "mp4"]
+    arguments += ["--", url]
+
+    process = subprocess.Popen(arguments, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    job = {"stage": "downloading", "progress": 0.0, "speed": "", "timeLeft": "", "error": None,
+           "path": None, "folder": folder, "process": process, "created": time.time()}
+    with jobs_lock:
+        jobs[job_id] = job
+    threading.Thread(target=follow_job, args=(job, 1 if has_audio else 2), daemon=True).start()
+    return job_id
+
+
+def follow_job(job, stream_count):
+    format_ids = []
+    output = []
+    for line in job["process"].stdout:
+        line = line.rstrip("\n")
+        output.append(line)
+        if line.startswith("PROG|"):
+            parts = [part.strip() for part in line.split("|")]
+            if len(parts) != 5:
+                continue
+            if parts[1] not in format_ids:
+                format_ids.append(parts[1])
+            try:
+                percent = float(parts[2].rstrip("%")) / 100
+            except ValueError:
+                percent = 0
+            total = max(stream_count, len(format_ids))
+            job["progress"] = min(1, (len(format_ids) - 1 + percent) / total)
+            job["speed"] = "" if "Unknown" in parts[3] else parts[3]
+            job["timeLeft"] = parts[4] if ":" in parts[4] else ""
+        elif line == "POST":
+            job["stage"] = "finishing"
+        elif line.startswith("/"):
+            job["path"] = line
+
+    code = job["process"].wait()
+    if job["stage"] == "cancelled":
+        return
+    if code == 0 and job["path"]:
+        job["stage"] = "done"
+    else:
+        job["stage"] = "failed"
+        job["error"] = last_error("\n".join(output)) or "Download failed. Try again or pick another quality."
+
+
+def remove_job(job_id):
+    with jobs_lock:
+        job = jobs.pop(job_id, None)
+    if job:
+        if job["process"].poll() is None:
+            job["stage"] = "cancelled"
+            job["process"].terminate()
+        shutil.rmtree(job["folder"], ignore_errors=True)
+
+
+def remove_old_jobs():
+    with jobs_lock:
+        old = [job_id for job_id, job in jobs.items() if time.time() - job["created"] > JOB_LIFETIME]
+    for job_id in old:
+        remove_job(job_id)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        parts = urlparse(self.path)
+        segments = parts.path.strip("/").split("/")
+        if parts.path in PAGES:
+            self.send_page(PAGES[parts.path])
+        elif parts.path == "/api/info":
+            url = parse_qs(parts.query).get("url", [""])[0].strip()
+            if not is_youtube(url):
+                return self.send_json({"error": "This is not a YouTube link."}, 400)
+            try:
+                self.send_json(look_up(url))
+            except AppError as error:
+                self.send_json({"error": str(error)}, 422)
+        elif len(segments) == 3 and segments[:2] == ["api", "jobs"]:
+            job = jobs.get(segments[2])
+            if not job:
+                return self.send_json({"error": "This download is gone. Start it again."}, 404)
+            self.send_json({key: job[key] for key in ("stage", "progress", "speed", "timeLeft", "error")})
+        elif len(segments) == 4 and segments[:2] == ["api", "jobs"] and segments[3] == "file":
+            self.send_download(segments[2])
+        else:
+            self.send_json({"error": "Not found."}, 404)
+
+    def do_POST(self):
+        segments = urlparse(self.path).path.strip("/").split("/")
+        if segments == ["api", "jobs"]:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            url = str(body.get("url", "")).strip()
+            format_id = str(body.get("formatId", ""))
+            if not TOOL:
+                return self.send_json({"error": "yt-dlp is missing. Install it with: brew install yt-dlp"}, 500)
+            if not is_youtube(url) or not FORMAT_ID.match(format_id):
+                return self.send_json({"error": "This is not a YouTube link."}, 400)
+            self.send_json({"id": start_job(url, format_id, bool(body.get("hasAudio")))})
+        elif len(segments) == 4 and segments[:2] == ["api", "jobs"] and segments[3] == "cancel":
+            remove_job(segments[2])
+            self.send_json({})
+        else:
+            self.send_json({"error": "Not found."}, 404)
+
+    def send_page(self, path):
+        content = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", CONTENT_TYPES[path.suffix])
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def send_json(self, value, status=200):
+        content = json.dumps(value).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def send_download(self, job_id):
+        job = jobs.get(job_id)
+        if not job or job["stage"] != "done":
+            return self.send_json({"error": "This download is not ready."}, 404)
+        path = Path(job["path"])
+        ascii_name = path.name.encode("ascii", "ignore").decode().replace('"', "") or "video" + path.suffix
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(path.name)}")
+        self.end_headers()
+        if not job.get("removal"):
+            job["removal"] = threading.Timer(FILE_LIFETIME, remove_job, args=(job_id,))
+            job["removal"].daemon = True
+            job["removal"].start()
+        with path.open("rb") as file:
+            shutil.copyfileobj(file, self.wfile)
+
+    def log_message(self, format, *arguments):
+        pass
+
+
+def main():
+    host = "0.0.0.0" if "lan" in sys.argv[1:] else "127.0.0.1"
+    server = ThreadingHTTPServer((host, PORT), Handler)
+    # Closing the Terminal window or a plain kill should clean up like Ctrl+C does.
+    for stop_signal in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop_signal, signal.default_int_handler)
+    print(f"Snag is running at http://localhost:{PORT}")
+    if host == "0.0.0.0":
+        address = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+        if address:
+            print(f"On your Wi-Fi, open http://{address}:{PORT}")
+    print("Press Ctrl+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for job_id in list(jobs):
+            remove_job(job_id)
+        shutil.rmtree(WORK_FOLDER, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

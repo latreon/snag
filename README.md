@@ -63,6 +63,26 @@ To update later, run `git pull` and `./build.sh` again.
 
 Files are saved to `~/Downloads` with the video title as the file name. Closing the window quits Snag and stops any running download.
 
+## Use it in your browser
+
+Snag also has a web version. It runs on your Mac and works in any browser.
+
+```sh
+./serve.sh
+```
+
+Open http://localhost:8080, paste a link, pick a quality and press **Download**. The file goes to your browser's downloads.
+
+To use it from your phone or another computer on the same Wi-Fi:
+
+```sh
+./serve.sh lan
+```
+
+It prints an address like `http://192.168.1.20:8080`. Open that on the other device. macOS may ask to allow incoming connections for Python. Anyone on your Wi-Fi can use it while it runs. Only use `lan` on networks you trust.
+
+Press Ctrl+C to stop the server. It deletes its temp files on the way out. The web version needs the same tools as the app (`yt-dlp` and `ffmpeg`) and Python 3, which comes with the Xcode Command Line Tools. It doesn't need the Mac app to be built.
+
 ## Quality and formats
 
 YouTube stores most videos as separate video and audio streams. Snag downloads the best match for your choice and joins them into one file.
@@ -113,7 +133,10 @@ Apps opened from Finder get a short `PATH`. Snag adds the Homebrew folders to it
 | `main.swift` | The whole app: the download model, the `yt-dlp` calls and the SwiftUI views |
 | `icon.swift` | Draws the app icon in code and packs it into `AppIcon.icns` |
 | `build.sh` | Compiles the app, makes the icon, writes `Info.plist`, signs it and installs it to `~/Applications` |
-| `docs/` | Images for this README |
+| `web/server.py` | The web version's server. It uses only the Python standard library and runs `yt-dlp` with the same format rules as the app |
+| `web/index.html` | The web version's page |
+| `serve.sh` | Starts the web version |
+| `docs/` | The landing page and the images for this README |
 
 There is no Xcode project. `build.sh` calls `swiftc` directly, and the app is signed ad hoc for your own Mac.
 
