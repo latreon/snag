@@ -75,7 +75,7 @@ YouTube stores most videos as separate video and audio streams. Snag downloads t
 
 YouTube has no H.264 above 1080p. Macs with an M3 chip or newer decode AV1 in hardware, and QuickTime plays those files fine. On M1 and M2 Macs, 1440p and 4K come as VP9. Those files play in [IINA](https://iina.io) or [VLC](https://www.videolan.org), but not in QuickTime.
 
-Sizes are estimates from YouTube. In tests they were within 0.2% of the real file.
+Sizes are estimates from YouTube. In tests they were within 0.3% of the real file.
 
 ## Troubleshooting
 

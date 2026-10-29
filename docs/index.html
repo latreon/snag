@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snag: save YouTube videos to your Mac</title>
+  <meta name="description" content="Snag is a small native Mac app. Paste a YouTube link, pick a quality from 144p to 4K or MP3, and save it to Downloads.">
+  <meta property="og:title" content="Snag: save YouTube videos to your Mac">
+  <meta property="og:description" content="Paste a link, pick a quality, press Download. No websites, no ads, no pop-ups.">
+  <meta property="og:image" content="screenshot.png">
+  <link rel="icon" type="image/png" href="icon.png">
+  <style>
+    :root {
+      color-scheme: dark;
+      --color-background: #0c0c0e;
+      --color-surface: #161619;
+      --color-surface-raised: #1d1d21;
+      --color-text: #f5f5f7;
+      --color-text-secondary: #a1a1a8;
+      --color-line: rgb(255 255 255 / 0.08);
+      --color-accent: #f0262e;
+      --color-accent-light: #ff6a55;
+      --radius-card: 20px;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-icon: cubic-bezier(0.2, 0, 0, 1);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--color-background);
+      color: var(--color-text);
+      font: 17px/1.55 var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .container {
+      width: min(1040px, 100% - 48px);
+      margin-inline: auto;
+    }
+
+    /* Navigation */
+
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgb(12 12 14 / 0.72);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    .nav .container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .brand img { width: 30px; height: 30px; }
+
+    .nav-links {
+      display: flex;
+      gap: 28px;
+      font-size: 14px;
+    }
+
+    .nav-links a {
+      color: var(--color-text-secondary);
+      text-decoration: none;
+      transition: color 150ms ease;
+    }
+
+    .nav-links a:hover { color: var(--color-text); }
+
+    /* Hero */
+
+    .hero {
+      position: relative;
+      padding: 96px 0 0;
+      text-align: center;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: -200px 0 auto;
+      height: 700px;
+      background: radial-gradient(closest-side, rgb(240 38 46 / 0.22), transparent);
+      pointer-events: none;
+    }
+
+    .hero > * { position: relative; }
+
+    .hero-icon {
+      width: 112px;
+      height: 112px;
+    }
+
+    h1 {
+      margin: 20px auto 0;
+      max-width: 14ch;
+      font-size: clamp(2.6rem, 1.4rem + 5vw, 4.6rem);
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+      text-wrap: balance;
+    }
+
+    .accent { color: var(--color-accent-light); }
+
+    .lead {
+      margin: 20px auto 0;
+      max-width: 34em;
+      color: var(--color-text-secondary);
+      font-size: 20px;
+      text-wrap: pretty;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 32px;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 48px;
+      padding: 0 24px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 160ms var(--ease-out), background-color 150ms ease;
+    }
+
+    .button:active { transform: scale(0.96); }
+
+    .button-primary {
+      background: linear-gradient(180deg, var(--color-accent-light), var(--color-accent));
+      color: #fff;
+      box-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 1px 2px rgb(0 0 0 / 0.4);
+    }
+
+    .button-secondary {
+      background: rgb(255 255 255 / 0.08);
+      color: var(--color-text);
+    }
+
+    .button-secondary:hover { background: rgb(255 255 255 / 0.12); }
+
+    .button svg { width: 18px; height: 18px; }
+
+    .facts {
+      margin-top: 20px;
+      color: var(--color-text-secondary);
+      font-size: 14px;
+    }
+
+    .shot {
+      margin: 64px auto 0;
+      width: min(540px, 100%);
+    }
+
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 14px;
+      outline: 1px solid rgb(255 255 255 / 0.1);
+      box-shadow: 0 24px 64px rgb(0 0 0 / 0.55), 0 4px 12px rgb(0 0 0 / 0.4);
+    }
+
+    /* Staged entrance on first load only */
+
+    .reveal {
+      animation: reveal 600ms var(--ease-out) both;
+      animation-delay: calc(var(--order) * 80ms);
+    }
+
+    @keyframes reveal {
+      from { opacity: 0; transform: translateY(12px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { animation-name: fade; }
+      @keyframes fade { from { opacity: 0; } }
+    }
+
+    /* Sections */
+
+    section { padding: 120px 0 0; }
+
+    .eyebrow {
+      margin: 0;
+      color: var(--color-accent-light);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    h2 {
+      margin: 8px 0 0;
+      font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .section-lead {
+      margin: 12px 0 0;
+      max-width: 38em;
+      color: var(--color-text-secondary);
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px;
+      margin-top: 40px;
+    }
+
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+
+    .card {
+      padding: 28px;
+      background: var(--color-surface);
+      border-radius: var(--radius-card);
+      box-shadow: 0 0 0 1px var(--color-line) inset;
+    }
+
+    .card h3 {
+      margin: 16px 0 6px;
+      font-size: 19px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--color-text-secondary);
+      font-size: 16px;
+    }
+
+    .step-number {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgb(240 38 46 / 0.14);
+      color: var(--color-accent-light);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .feature-icon {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: rgb(240 38 46 / 0.14);
+      color: var(--color-accent-light);
+    }
+
+    .feature-icon svg { width: 20px; height: 20px; }
+
+    /* Formats table */
+
+    .table-wrap {
+      margin-top: 40px;
+      overflow-x: auto;
+      background: var(--color-surface);
+      border-radius: var(--radius-card);
+      box-shadow: 0 0 0 1px var(--color-line) inset;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 16px;
+    }
+
+    th, td {
+      padding: 16px 24px;
+      text-align: left;
+      border-bottom: 1px solid var(--color-line);
+    }
+
+    th {
+      color: var(--color-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    .note {
+      margin: 16px 0 0;
+      color: var(--color-text-secondary);
+      font-size: 15px;
+    }
+
+    /* Install */
+
+    .install {
+      display: grid;
+      gap: 16px;
+      margin: 40px 0 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: install;
+    }
+
+    .install li {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 16px;
+      padding: 24px;
+      background: var(--color-surface);
+      border-radius: var(--radius-card);
+      box-shadow: 0 0 0 1px var(--color-line) inset;
+    }
+
+    .install h3 { margin: 4px 0 4px; font-size: 18px; }
+
+    .install p {
+      margin: 0;
+      color: var(--color-text-secondary);
+      font-size: 16px;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+    }
+
+    p code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgb(255 255 255 / 0.08);
+    }
+
+    .code {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 8px 8px 8px 16px;
+      background: var(--color-background);
+      border-radius: 12px;
+      box-shadow: 0 0 0 1px var(--color-line) inset;
+    }
+
+    .code pre {
+      flex: 1;
+      margin: 0;
+      padding: 6px 0;
+      overflow-x: auto;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .copy {
+      position: relative;
+      flex: none;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+    }
+
+    .copy:hover { background: rgb(255 255 255 / 0.08); color: var(--color-text); }
+    .copy:active { transform: scale(0.96); }
+
+    .copy svg {
+      position: absolute;
+      inset: 9px;
+      width: 18px;
+      height: 18px;
+      transition: opacity 200ms var(--ease-icon), scale 200ms var(--ease-icon), filter 200ms var(--ease-icon);
+    }
+
+    .copy .icon-done,
+    .copy.is-copied .icon-copy {
+      opacity: 0;
+      scale: 0.25;
+      filter: blur(4px);
+    }
+
+    .copy.is-copied .icon-done {
+      opacity: 1;
+      scale: 1;
+      filter: blur(0);
+      color: #34c759;
+    }
+
+    /* FAQ */
+
+    .faq {
+      margin-top: 40px;
+      border-top: 1px solid var(--color-line);
+    }
+
+    details { border-bottom: 1px solid var(--color-line); }
+
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 22px 0;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    summary::-webkit-details-marker { display: none; }
+
+    summary::after {
+      content: "+";
+      flex: none;
+      color: var(--color-text-secondary);
+      font-size: 24px;
+      font-weight: 400;
+      transition: rotate 200ms var(--ease-out);
+    }
+
+    details[open] summary::after { rotate: 45deg; }
+
+    details p {
+      margin: 0 0 22px;
+      max-width: 44em;
+      color: var(--color-text-secondary);
+    }
+
+    /* Footer */
+
+    footer {
+      margin-top: 120px;
+      padding: 40px 0 56px;
+      border-top: 1px solid var(--color-line);
+      color: var(--color-text-secondary);
+      font-size: 14px;
+    }
+
+    footer p { margin: 0 0 8px; max-width: 52em; }
+
+    :focus-visible {
+      outline: 2px solid var(--color-accent-light);
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 640px) {
+      .nav-links a:not(:last-child) { display: none; }
+      .hero { padding-top: 64px; }
+      section { padding-top: 88px; }
+      th, td { padding: 14px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container">
+      <a class="brand" href="#top"><img src="icon.png" alt="">Snag</a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#formats">Formats</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/latreon/snag">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <div class="container">
+        <img class="hero-icon reveal" style="--order: 0" src="icon.png" alt="Snag app icon">
+        <h1 class="reveal" style="--order: 1">Save YouTube videos to your <span class="accent">Mac</span>.</h1>
+        <p class="lead reveal" style="--order: 2">Snag is a small native app. Paste a link, pick a quality, press Download. No websites, no ads, no pop-ups.</p>
+        <div class="actions reveal" style="--order: 3">
+          <a class="button button-primary" href="#install">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v13M6 11l6 6 6-6M5 21h14"/></svg>
+            Install Snag
+          </a>
+          <a class="button button-secondary" href="https://github.com/latreon/snag">View on GitHub</a>
+        </div>
+        <p class="facts reveal" style="--order: 4">Free and open source · macOS 15 or newer · Apple silicon</p>
+        <figure class="shot reveal" style="--order: 5">
+          <img src="screenshot.png" width="1080" height="1092" alt="Snag window showing a video with quality options from 4K down to audio only">
+        </figure>
+      </div>
+    </div>
+
+    <section aria-labelledby="how-heading">
+      <div class="container">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-heading">Three steps. That's it.</h2>
+        <div class="grid grid-3">
+          <article class="card">
+            <span class="step-number">1</span>
+            <h3>Copy a link</h3>
+            <p>Copy any YouTube link and open Snag. It pastes the link and looks up the video by itself.</p>
+          </article>
+          <article class="card">
+            <span class="step-number">2</span>
+            <h3>Pick a quality</h3>
+            <p>See the thumbnail, title and length, then pick from 144p up to 4K, or audio only as MP3. Each option shows its file size.</p>
+          </article>
+          <article class="card">
+            <span class="step-number">3</span>
+            <h3>Press Download</h3>
+            <p>Watch the progress, speed and time left. The file lands in your Downloads folder, ready to open.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-labelledby="features-heading">
+      <div class="container">
+        <p class="eyebrow">Features</p>
+        <h2 id="features-heading">Small app, careful details.</h2>
+        <div class="grid grid-3">
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg></span>
+            <h3>Plays on your Mac</h3>
+            <p>Snag picks formats QuickTime can play, and joins video and audio into one MP4.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span>
+            <h3>Every quality</h3>
+            <p>All resolutions YouTube offers, from 144p to 4K and 8K, plus MP3 audio.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/></svg></span>
+            <h3>Live progress</h3>
+            <p>Percent, speed and time left while it downloads, with a Cancel button.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m9 13 2 2 4-4"/></svg></span>
+            <h3>Clean Downloads folder</h3>
+            <p>Partial files stay in a temp folder. Cancel or quit, and nothing half-done is left behind.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></span>
+            <h3>Native and light</h3>
+            <p>One SwiftUI window and a few hundred lines of code. No Electron, no browser inside.</p>
+          </article>
+          <article class="card">
+            <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg></span>
+            <h3>Keyboard friendly</h3>
+            <p>Return looks up the link, and Return again starts the download.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="formats" aria-labelledby="formats-heading">
+      <div class="container">
+        <p class="eyebrow">Formats</p>
+        <h2 id="formats-heading">The right file for each quality.</h2>
+        <p class="section-lead">YouTube stores video and audio as separate streams. Snag downloads the best match for your choice and joins them into one file.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Choice</th><th scope="col">Video</th><th scope="col">Audio</th><th scope="col">File</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>144p to 1080p</td><td>H.264</td><td>AAC</td><td>MP4</td></tr>
+              <tr><td>1440p, 4K, 8K</td><td>AV1 on M3 or newer, VP9 on M1 and M2</td><td>AAC</td><td>MP4</td></tr>
+              <tr><td>Audio</td><td>None</td><td>Best available</td><td>MP3</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">YouTube has no H.264 above 1080p. VP9 files play in IINA or VLC, but not in QuickTime.</p>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-heading">
+      <div class="container">
+        <p class="eyebrow">Install</p>
+        <h2 id="install-heading">Ready in two minutes.</h2>
+        <p class="section-lead">You need macOS 15 or newer, a Mac with Apple silicon, <a href="https://brew.sh">Homebrew</a> and the Xcode Command Line Tools.</p>
+        <ol class="install">
+          <li>
+            <span class="step-number">1</span>
+            <div>
+              <h3>Install the download tools</h3>
+              <p><code>yt-dlp</code> downloads the video. <code>ffmpeg</code> joins video and audio and makes MP3s.</p>
+              <div class="code"><pre><code>brew install yt-dlp ffmpeg</code></pre><button class="copy" type="button" aria-label="Copy command"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+            </div>
+          </li>
+          <li>
+            <span class="step-number">2</span>
+            <div>
+              <h3>Build Snag</h3>
+              <p>This builds the app into <code>~/Applications/Snag.app</code>.</p>
+              <div class="code"><pre><code>git clone https://github.com/latreon/snag.git
+cd snag
+./build.sh</code></pre><button class="copy" type="button" aria-label="Copy commands"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+            </div>
+          </li>
+          <li>
+            <span class="step-number">3</span>
+            <div>
+              <h3>Open it</h3>
+              <p>Find Snag in Spotlight or Launchpad, or run the command below. To update later, run <code>git pull</code> and <code>./build.sh</code> again.</p>
+              <div class="code"><pre><code>open ~/Applications/Snag.app</code></pre><button class="copy" type="button" aria-label="Copy command"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="faq" aria-labelledby="faq-heading">
+      <div class="container">
+        <p class="eyebrow">FAQ</p>
+        <h2 id="faq-heading">Questions and fixes.</h2>
+        <div class="faq">
+          <details>
+            <summary>A download fails that worked before.</summary>
+            <p>YouTube changes often, and <code>yt-dlp</code> ships fixes quickly. Run <code>brew upgrade yt-dlp</code> and try again.</p>
+          </details>
+          <details>
+            <summary>Snag says "yt-dlp is missing".</summary>
+            <p>Install it with <code>brew install yt-dlp</code>. Snag looks for it in <code>/opt/homebrew/bin</code> and <code>/usr/local/bin</code>.</p>
+          </details>
+          <details>
+            <summary>Can I download age-restricted or private videos?</summary>
+            <p>No. Snag doesn't sign in to YouTube. Age-restricted, private and members-only videos don't work.</p>
+          </details>
+          <details>
+            <summary>A 4K file plays without picture in QuickTime.</summary>
+            <p>Your Mac has no AV1 hardware decoder, and the file uses VP9. Open it in IINA or VLC, or pick 1080p.</p>
+          </details>
+          <details>
+            <summary>Where do the files go?</summary>
+            <p>To your Downloads folder, named after the video title. When a download finishes, press Open to play it or Show in Finder to see it.</p>
+          </details>
+          <details>
+            <summary>How do I uninstall Snag?</summary>
+            <p>Delete the app with <code>rm -rf ~/Applications/Snag.app</code>. If nothing else uses them, remove the tools with <code>brew uninstall yt-dlp ffmpeg</code>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>Only download videos you own or have permission to save, and follow YouTube's Terms of Service and the copyright laws where you live. Snag is a personal tool and is not affiliated with YouTube or Google.</p>
+      <p>Built on <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>. MIT License. Screenshot shows Big Buck Bunny, © Blender Foundation, CC BY 3.0.</p>
+    </div>
+  </footer>
+
+  <script>
+    for (const button of document.querySelectorAll(".copy")) {
+      button.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+        button.classList.add("is-copied");
+        setTimeout(() => button.classList.remove("is-copied"), 1600);
+      });
+    }
+  </script>
+</body>
+</html>
