@@ -1,0 +1,134 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Snag app icon">
+</p>
+
+<h1 align="center">Snag</h1>
+
+<p align="center">
+  A small native Mac app that saves YouTube videos to your Downloads folder.<br>
+  Paste a link, pick a quality, press Download. No websites, no ads, no pop-ups.
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" width="540" alt="Snag showing a video with quality options from 4K to audio only">
+</p>
+
+## Features
+
+- **Paste and go.** Copy a YouTube link, open Snag, and it pastes and looks up the video by itself.
+- **Every quality YouTube offers.** From 144p up to 4K and 8K, plus audio only as MP3.
+- **Real file sizes.** Each quality shows its size before you download.
+- **Files that play on a Mac.** Snag picks formats that QuickTime can play.
+- **Live progress.** Percent, speed and time left, with a Cancel button.
+- **Clean Downloads folder.** Partial files stay in a temp folder. Cancel or quit, and nothing half-done is left behind.
+- **Native and light.** One SwiftUI window, a few hundred lines of code, no Electron.
+- **Keyboard friendly.** Return looks up the link, then Return again starts the download.
+
+## Requirements
+
+- macOS 15 Sequoia or newer
+- A Mac with Apple silicon (M1 or newer)
+- [Homebrew](https://brew.sh)
+- Xcode Command Line Tools, for building (`xcode-select --install`)
+
+## Install
+
+1. Install the download tools:
+
+   ```sh
+   brew install yt-dlp ffmpeg
+   ```
+
+   `yt-dlp` does the downloading. `ffmpeg` joins the video and audio into one file and makes MP3s. Homebrew also installs `deno`, which `yt-dlp` needs for YouTube.
+
+2. Clone and build:
+
+   ```sh
+   git clone https://github.com/latreon/snag.git
+   cd snag
+   ./build.sh
+   ```
+
+   The app is built to `~/Applications/Snag.app`. Open it from Spotlight, Launchpad or Finder.
+
+To update later, run `git pull` and `./build.sh` again.
+
+## How to use
+
+1. Copy a YouTube link. Normal links and `youtu.be` short links both work.
+2. Open Snag. It pastes the link for you. You can also paste with the **Paste** button or type it in.
+3. Pick a quality. The highest one is selected by default.
+4. Press **Download** or Return.
+5. When it is done, press **Open** to play it or **Show in Finder** to see the file.
+
+Files are saved to `~/Downloads` with the video title as the file name. Closing the window quits Snag and stops any running download.
+
+## Quality and formats
+
+YouTube stores most videos as separate video and audio streams. Snag downloads the best match for your choice and joins them into one file.
+
+| Choice | Video | Audio | File |
+| --- | --- | --- | --- |
+| 144p to 1080p | H.264 | AAC | MP4 |
+| 1440p, 4K, 8K | AV1 if your Mac can decode it in hardware, otherwise VP9 | AAC | MP4 |
+| Audio | none | best available, converted | MP3 |
+
+YouTube has no H.264 above 1080p. Macs with an M3 chip or newer decode AV1 in hardware, and QuickTime plays those files fine. On M1 and M2 Macs, 1440p and 4K come as VP9. Those files play in [IINA](https://iina.io) or [VLC](https://www.videolan.org), but not in QuickTime.
+
+Sizes are estimates from YouTube. In tests they were within 0.2% of the real file.
+
+## Troubleshooting
+
+**"yt-dlp is missing"**
+Install it with `brew install yt-dlp`. Snag looks for it in `/opt/homebrew/bin` and `/usr/local/bin`.
+
+**A download fails that worked before**
+YouTube changes often, and `yt-dlp` ships fixes quickly. Update it:
+
+```sh
+brew upgrade yt-dlp
+```
+
+**"Sign in to confirm your age" or private videos**
+Snag doesn't sign in to YouTube. Age-restricted, private and members-only videos don't work.
+
+**A 4K file plays without picture in QuickTime**
+Your Mac has no AV1 hardware decoder. See [Quality and formats](#quality-and-formats). Open the file in IINA or VLC, or pick 1080p.
+
+## How it works
+
+Snag is a thin native front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+
+1. **Look up.** Snag runs `yt-dlp -J` on the link and reads the JSON: title, channel, length, thumbnail and every available format.
+2. **Pick formats.** For each resolution it ranks the video streams: H.264 first, then AV1 when `VTIsHardwareDecodeSupported` says the Mac can decode it, then the rest. Ties go to the larger file, which is usually the better bitrate. Resolution means the shorter side of the video, the same way `yt-dlp` ranks it, which keeps vertical videos correct.
+3. **Download.** Snag runs `yt-dlp` with the chosen format plus the best M4A audio, merged into MP4. A custom progress template prints one line per update, and Snag turns those lines into the progress bar. Video and audio are two downloads, and the bar covers both.
+4. **Finish.** Partial files go to a temp folder, and `yt-dlp` moves the final file to Downloads only when it is complete.
+
+Apps opened from Finder get a short `PATH`. Snag adds the Homebrew folders to it. Without that, `yt-dlp` can't find `ffmpeg` and `deno`.
+
+## Project layout
+
+| File | What it does |
+| --- | --- |
+| `main.swift` | The whole app: the download model, the `yt-dlp` calls and the SwiftUI views |
+| `icon.swift` | Draws the app icon in code and packs it into `AppIcon.icns` |
+| `build.sh` | Compiles the app, makes the icon, writes `Info.plist`, signs it and installs it to `~/Applications` |
+| `docs/` | Images for this README |
+
+There is no Xcode project. `build.sh` calls `swiftc` directly, and the app is signed ad hoc for your own Mac.
+
+## Uninstall
+
+```sh
+rm -rf ~/Applications/Snag.app
+```
+
+You can also remove the tools if nothing else uses them: `brew uninstall yt-dlp ffmpeg`.
+
+## Please download responsibly
+
+Only download videos you own or have permission to save, and follow YouTube's Terms of Service and the copyright laws where you live. Snag is a personal tool and is not affiliated with YouTube or Google.
+
+## License
+
+[MIT](LICENSE)
