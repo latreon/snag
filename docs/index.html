@@ -176,6 +176,46 @@
       font-size: 14px;
     }
 
+    .paste {
+      display: flex;
+      gap: 8px;
+      width: min(560px, 100%);
+      margin: 32px auto 0;
+      padding: 6px;
+      background: var(--color-surface);
+      border-radius: 30px;
+      box-shadow: 0 0 0 1px var(--color-line) inset;
+    }
+
+    .paste:focus-within { box-shadow: 0 0 0 1.5px rgb(255 106 85 / 0.7) inset; }
+
+    .paste input {
+      flex: 1;
+      min-width: 0;
+      padding: 0 18px;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 16px;
+    }
+
+    .paste input::placeholder { color: var(--color-text-secondary); }
+
+    .paste .button {
+      flex: none;
+      height: 44px;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .paste-hint {
+      margin: 12px 0 0;
+      color: var(--color-text-secondary);
+      font-size: 14px;
+    }
+
     .shot {
       margin: 64px auto 0;
       width: min(540px, 100%);
@@ -500,7 +540,7 @@
         <a href="#formats">Formats</a>
         <a href="#install">Install</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/latreon/snag">GitHub</a>
+        <a href="Snag.dmg">Download</a>
       </nav>
     </div>
   </header>
@@ -512,14 +552,19 @@
         <h1 class="reveal" style="--order: 1">Save YouTube videos to your <span class="accent">Mac</span>.</h1>
         <p class="lead reveal" style="--order: 2">Snag is a small native app. Paste a link, pick a quality, press Download. No websites, no ads, no pop-ups.</p>
         <div class="actions reveal" style="--order: 3">
-          <a class="button button-primary" href="#install">
+          <a class="button button-primary" href="Snag.dmg">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v13M6 11l6 6 6-6M5 21h14"/></svg>
-            Install Snag
+            Download for Mac
           </a>
-          <a class="button button-secondary" href="https://github.com/latreon/snag">View on GitHub</a>
+          <a class="button button-secondary" href="#install">How to install</a>
         </div>
-        <p class="facts reveal" style="--order: 4">Free and open source · macOS 15 or newer · Apple silicon</p>
-        <figure class="shot reveal" style="--order: 5">
+        <p class="facts reveal" style="--order: 4">Free · macOS 15 or newer · Apple silicon · 87 MB</p>
+        <form class="paste reveal" style="--order: 5" id="paste-form" autocomplete="off">
+          <input name="link" type="url" inputmode="url" placeholder="Already have Snag? Paste a YouTube link" aria-label="YouTube link">
+          <button class="button button-secondary" type="submit">Open in Snag</button>
+        </form>
+        <p class="paste-hint" id="paste-hint" role="status" hidden></p>
+        <figure class="shot reveal" style="--order: 6">
           <img src="screenshot.png" width="1080" height="1092" alt="Snag window showing a video with quality options from 4K down to audio only">
         </figure>
       </div>
@@ -532,8 +577,8 @@
         <div class="grid grid-3">
           <article class="card">
             <span class="step-number">1</span>
-            <h3>Copy a link</h3>
-            <p>Copy any YouTube link and open Snag. It pastes the link and looks up the video by itself.</p>
+            <h3>Paste a link</h3>
+            <p>Paste a YouTube link on this page, or copy it and open Snag. Snag looks up the video by itself.</p>
           </article>
           <article class="card">
             <span class="step-number">2</span>
@@ -612,33 +657,29 @@
     <section id="install" aria-labelledby="install-heading">
       <div class="container">
         <p class="eyebrow">Install</p>
-        <h2 id="install-heading">Ready in two minutes.</h2>
-        <p class="section-lead">You need macOS 15 or newer, a Mac with Apple silicon, <a href="https://brew.sh">Homebrew</a> and the Xcode Command Line Tools.</p>
+        <h2 id="install-heading">Ready in a minute.</h2>
+        <p class="section-lead">You need macOS 15 or newer and a Mac with Apple silicon. Nothing else: yt-dlp, FFmpeg and Deno come inside the app.</p>
         <ol class="install">
           <li>
             <span class="step-number">1</span>
             <div>
-              <h3>Install the download tools</h3>
-              <p><code>yt-dlp</code> downloads the video. <code>ffmpeg</code> joins video and audio and makes MP3s.</p>
-              <div class="code"><pre><code>brew install yt-dlp ffmpeg</code></pre><button class="copy" type="button" aria-label="Copy command"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+              <h3>Download Snag</h3>
+              <p><a href="Snag.dmg">Download Snag.dmg</a> and open it.</p>
             </div>
           </li>
           <li>
             <span class="step-number">2</span>
             <div>
-              <h3>Build Snag</h3>
-              <p>This builds the app into <code>~/Applications/Snag.app</code>.</p>
-              <div class="code"><pre><code>git clone https://github.com/latreon/snag.git
-cd snag
-./build.sh</code></pre><button class="copy" type="button" aria-label="Copy commands"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+              <h3>Drag it to Applications</h3>
+              <p>Drag the Snag icon onto the Applications folder in the window that opens.</p>
             </div>
           </li>
           <li>
             <span class="step-number">3</span>
             <div>
-              <h3>Open it</h3>
-              <p>Find Snag in Spotlight or Launchpad, or run the command below. To update later, run <code>git pull</code> and <code>./build.sh</code> again.</p>
-              <div class="code"><pre><code>open ~/Applications/Snag.app</code></pre><button class="copy" type="button" aria-label="Copy command"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
+              <h3>Allow it the first time</h3>
+              <p>Snag isn't notarized by Apple, and macOS blocks the first open. Open System Settings, go to Privacy &amp; Security, scroll down and click Open Anyway. Or run this once in Terminal:</p>
+              <div class="code"><pre><code>xattr -dr com.apple.quarantine /Applications/Snag.app</code></pre><button class="copy" type="button" aria-label="Copy command"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="icon-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></button></div>
             </div>
           </li>
         </ol>
@@ -651,12 +692,16 @@ cd snag
         <h2 id="faq-heading">Questions and fixes.</h2>
         <div class="faq">
           <details>
-            <summary>A download fails that worked before.</summary>
-            <p>YouTube changes often, and <code>yt-dlp</code> ships fixes quickly. Run <code>brew upgrade yt-dlp</code> and try again.</p>
+            <summary>Does this website download the video?</summary>
+            <p>No. The page only hands the link to Snag on your Mac. The download runs on your own computer and your own internet connection, and nothing goes through a server.</p>
           </details>
           <details>
-            <summary>Snag says "yt-dlp is missing".</summary>
-            <p>Install it with <code>brew install yt-dlp</code>. Snag looks for it in <code>/opt/homebrew/bin</code> and <code>/usr/local/bin</code>.</p>
+            <summary>A download fails that worked before.</summary>
+            <p>YouTube changes often, and yt-dlp ships fixes quickly. Download the newest Snag from this page, because each build includes the latest yt-dlp.</p>
+          </details>
+          <details>
+            <summary>"Open in Snag" does nothing.</summary>
+            <p>Snag needs to be installed and opened once before this page can hand it links. Your browser may also ask if it can open Snag. Click Allow.</p>
           </details>
           <details>
             <summary>Can I download age-restricted or private videos?</summary>
@@ -667,16 +712,12 @@ cd snag
             <p>Your Mac has no AV1 hardware decoder, and the file uses VP9. Open it in IINA or VLC, or pick 1080p.</p>
           </details>
           <details>
-            <summary>Can I use it in a browser or on my phone?</summary>
-            <p>Yes. Run <code>./serve.sh</code> and open <code>http://localhost:8080</code>. Run <code>./serve.sh lan</code> to open it from your phone on the same Wi-Fi. The server runs on your Mac, and files go to your browser's downloads.</p>
-          </details>
-          <details>
             <summary>Where do the files go?</summary>
             <p>To your Downloads folder, named after the video title. When a download finishes, press Open to play it or Show in Finder to see it.</p>
           </details>
           <details>
             <summary>How do I uninstall Snag?</summary>
-            <p>Delete the app with <code>rm -rf ~/Applications/Snag.app</code>. If nothing else uses them, remove the tools with <code>brew uninstall yt-dlp ffmpeg</code>.</p>
+            <p>Drag Snag from Applications to the Trash.</p>
           </details>
         </div>
       </div>
@@ -686,11 +727,28 @@ cd snag
   <footer>
     <div class="container">
       <p>Only download videos you own or have permission to save, and follow YouTube's Terms of Service and the copyright laws where you live. Snag is a personal tool and is not affiliated with YouTube or Google.</p>
-      <p>Built on <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>. MIT License. Screenshot shows Big Buck Bunny, © Blender Foundation, CC BY 3.0.</p>
+      <p>Snag is MIT licensed. It includes <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> (Unlicense), <a href="https://ffmpeg.org/download.html">FFmpeg</a> (LGPL and GPL) and <a href="https://deno.com">Deno</a> (MIT). Screenshot shows Big Buck Bunny, © Blender Foundation, CC BY 3.0.</p>
     </div>
   </footer>
 
   <script>
+    const pasteForm = document.getElementById("paste-form");
+    const pasteHint = document.getElementById("paste-hint");
+    pasteForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const link = pasteForm.link.value.trim();
+      let host = "";
+      try { host = new URL(link).hostname; } catch {}
+      if (host !== "youtu.be" && host !== "youtube.com" && !host.endsWith(".youtube.com")) {
+        pasteHint.textContent = "Paste a YouTube link, like https://youtu.be/…";
+        pasteHint.hidden = false;
+        return;
+      }
+      pasteHint.textContent = "Opening Snag… Nothing happened? Download Snag first, open it once, then try again.";
+      pasteHint.hidden = false;
+      window.location.href = `snag://open?url=${encodeURIComponent(link)}`;
+    });
+
     for (const button of document.querySelectorAll(".copy")) {
       button.addEventListener("click", async () => {
         await navigator.clipboard.writeText(button.previousElementSibling.textContent);

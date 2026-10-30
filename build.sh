@@ -8,6 +8,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15 main.swift -o "$APP/Contents/MacOS/Snag"
 swift icon.swift "$APP/Contents/Resources/AppIcon.icns"
+# package.sh downloads yt-dlp, ffmpeg and deno into vendor/bin. Without them the app uses Homebrew.
+[[ -d vendor/bin ]] && cp -R vendor/bin "$APP/Contents/Resources/bin" && cp vendor/ffmpeg.LICENSE "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,9 +25,16 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>Snag link</string>
+            <key>CFBundleURLSchemes</key><array><string>snag</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
 
-codesign --force --sign - "$APP"
+codesign --force --deep --sign - "$APP"
 echo "Built $APP"

@@ -70,7 +70,11 @@ final class Downloader: ObservableObject {
     private var fetchTask: Task<Void, Never>?
     private var process: Process?
 
-    private static let tool = ["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"]
+    // The release build ships yt-dlp, ffmpeg and deno inside the app. Source builds can use Homebrew.
+    nonisolated private static let bundledTools = Bundle.main.resourceURL!.appendingPathComponent("bin").path
+
+    private static let tool = [bundledTools, "/opt/homebrew/bin", "/usr/local/bin"]
+        .map { $0 + "/yt-dlp" }
         .first { FileManager.default.isExecutableFile(atPath: $0) }
 
     private static let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
@@ -79,7 +83,7 @@ final class Downloader: ObservableObject {
 
     static func isYouTube(_ text: String) -> Bool {
         guard let host = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))?.host() else { return false }
-        return host == "youtu.be" || host.hasSuffix("youtube.com")
+        return host == "youtu.be" || host == "youtube.com" || host.hasSuffix(".youtube.com")
     }
 
     func pasteFromClipboard() {
@@ -206,9 +210,9 @@ final class Downloader: ObservableObject {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
-        // Apps started from Finder get a short PATH, and yt-dlp needs ffmpeg and deno from Homebrew.
+        // Apps started from Finder get a short PATH, and yt-dlp needs ffmpeg and deno next to it.
         var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        environment["PATH"] = bundledTools + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
         process.environment = environment
         return process
     }
@@ -227,29 +231,29 @@ final class Downloader: ObservableObject {
 
     private static func run(_ arguments: [String]) async throws -> Data {
         guard let tool else { throw AppError("yt-dlp is missing. Install it with: brew install yt-dlp") }
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async {
-                let process = makeProcess(tool, arguments)
-                let output = Pipe()
-                let errors = Pipe()
-                process.standardOutput = output
-                process.standardError = errors
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let data = output.fileHandleForReading.readDataToEndOfFile()
-                let errorText = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                process.waitUntilExit()
-                if process.terminationStatus == 0 {
-                    continuation.resume(returning: data)
-                } else {
-                    let message = errorText.split(separator: "\n").last { $0.hasPrefix("ERROR:") }.map { String($0.dropFirst(7)) }
-                    continuation.resume(throwing: AppError(message ?? "Could not read this video."))
+        let process = makeProcess(tool, arguments)
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        // A new link cancels the old lookup, and its yt-dlp should stop too.
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global().async {
+                    let data = output.fileHandleForReading.readDataToEndOfFile()
+                    let errorText = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                    process.waitUntilExit()
+                    if process.terminationStatus == 0 {
+                        continuation.resume(returning: data)
+                    } else {
+                        let message = errorText.split(separator: "\n").last { $0.hasPrefix("ERROR:") }.map { String($0.dropFirst(7)) }
+                        continuation.resume(throwing: AppError(message ?? "Could not read this video."))
+                    }
                 }
             }
+        } onCancel: {
+            process.terminate()
         }
     }
 
@@ -358,10 +362,16 @@ struct ContentView: View {
         .animation(.smooth(duration: 0.3), value: downloader.stage)
         .animation(.smooth(duration: 0.3), value: downloader.info?.title)
         .onAppear {
-            downloader.pasteFromClipboard()
+            // A link from the website can arrive first. Keep it over the clipboard.
+            if downloader.link.isEmpty { downloader.pasteFromClipboard() }
             isLinkFocused = true
         }
         .onChange(of: downloader.link) { downloader.fetch() }
+        // The website opens links like snag://open?url=https://youtu.be/...
+        .onOpenURL { url in
+            let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value ?? ""
+            if Downloader.isYouTube(link), !downloader.isBusy { downloader.link = link }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in downloader.cancel() }
         .onChange(of: downloader.selected) {
             if case .done = downloader.stage { downloader.stage = .ready }

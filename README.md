@@ -24,14 +24,27 @@
 - **Native and light.** One SwiftUI window, a few hundred lines of code, no Electron.
 - **Keyboard friendly.** Return looks up the link, then Return again starts the download.
 
-## Requirements
+## Download
+
+Get `Snag.dmg` from https://snag-steel-eta.vercel.app. It needs macOS 15 or newer and a Mac with Apple silicon. Everything Snag needs is inside the app, and you don't need Homebrew.
+
+1. Open `Snag.dmg` and drag Snag to Applications.
+2. Snag isn't notarized by Apple, and macOS blocks the first open. Open System Settings, go to Privacy & Security, and press **Open Anyway** next to Snag. You can also run:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Snag.app
+   ```
+
+The website also has a box for links. Paste a link there, press **Open in Snag**, and the app opens with that link. It uses a `snag://open?url=...` link, and the download still runs on your Mac.
+
+## Build from source
+
+You need:
 
 - macOS 15 Sequoia or newer
 - A Mac with Apple silicon (M1 or newer)
 - [Homebrew](https://brew.sh)
-- Xcode Command Line Tools, for building (`xcode-select --install`)
-
-## Install
+- Xcode Command Line Tools (`xcode-select --install`)
 
 1. Install the download tools:
 
@@ -52,6 +65,8 @@
    The app is built to `~/Applications/Snag.app`. Open it from Spotlight, Launchpad or Finder.
 
 To update later, run `git pull` and `./build.sh` again.
+
+To make the DMG for the website, run `./package.sh`. It downloads yt-dlp, ffmpeg and deno into `vendor/`, builds the app with them inside, and writes `Snag.dmg`.
 
 ## How to use
 
@@ -100,10 +115,10 @@ Sizes are estimates from YouTube. In tests they were within 0.3% of the real fil
 ## Troubleshooting
 
 **"yt-dlp is missing"**
-Install it with `brew install yt-dlp`. Snag looks for it in `/opt/homebrew/bin` and `/usr/local/bin`.
+Only source builds can show this. Install it with `brew install yt-dlp`. Snag looks for it inside the app first, then in `/opt/homebrew/bin` and `/usr/local/bin`.
 
 **A download fails that worked before**
-YouTube changes often, and `yt-dlp` ships fixes quickly. Update it:
+YouTube changes often, and `yt-dlp` ships fixes quickly. If you use the DMG, download the newest Snag from the website. If you built from source, update it:
 
 ```sh
 brew upgrade yt-dlp
@@ -124,7 +139,7 @@ Snag is a thin native front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 3. **Download.** Snag runs `yt-dlp` with the chosen format plus the best M4A audio, merged into MP4. A custom progress template prints one line per update, and Snag turns those lines into the progress bar. Video and audio are two downloads, and the bar covers both.
 4. **Finish.** Partial files go to a temp folder, and `yt-dlp` moves the final file to Downloads only when it is complete.
 
-Apps opened from Finder get a short `PATH`. Snag adds the Homebrew folders to it. Without that, `yt-dlp` can't find `ffmpeg` and `deno`.
+Apps opened from Finder get a short `PATH`. Snag puts its own `bin` folder first, then the Homebrew folders. Without that, `yt-dlp` can't find `ffmpeg` and `deno`.
 
 ## Project layout
 
@@ -133,6 +148,7 @@ Apps opened from Finder get a short `PATH`. Snag adds the Homebrew folders to it
 | `main.swift` | The whole app: the download model, the `yt-dlp` calls and the SwiftUI views |
 | `icon.swift` | Draws the app icon in code and packs it into `AppIcon.icns` |
 | `build.sh` | Compiles the app, makes the icon, writes `Info.plist`, signs it and installs it to `~/Applications` |
+| `package.sh` | Downloads yt-dlp, ffmpeg and deno, builds the app with them inside and makes `Snag.dmg` |
 | `web/server.py` | The web version's server. It uses only the Python standard library and runs `yt-dlp` with the same format rules as the app |
 | `web/index.html` | The web version's page |
 | `serve.sh` | Starts the web version |
@@ -141,6 +157,8 @@ Apps opened from Finder get a short `PATH`. Snag adds the Homebrew folders to it
 There is no Xcode project. `build.sh` calls `swiftc` directly, and the app is signed ad hoc for your own Mac.
 
 ## Uninstall
+
+Drag Snag from Applications to the Trash. For a source build:
 
 ```sh
 rm -rf ~/Applications/Snag.app
