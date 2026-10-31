@@ -66,7 +66,7 @@ You need:
 
 To update later, run `git pull` and `./build.sh` again.
 
-To make the DMG for the website, run `./package.sh`. It downloads yt-dlp, ffmpeg and deno into `vendor/`, builds the app with them inside, and writes `Snag.dmg`.
+To make the DMG for the website, run `./package.sh`. It downloads yt-dlp, ffmpeg and QuickJS into `vendor/`, builds the app with them inside, and writes `Snag.dmg`. The DMG uses QuickJS instead of Deno for YouTube's JavaScript checks, which keeps it near 49 MB.
 
 ## How to use
 
@@ -139,7 +139,7 @@ Snag is a thin native front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 3. **Download.** Snag runs `yt-dlp` with the chosen format plus the best M4A audio, merged into MP4. A custom progress template prints one line per update, and Snag turns those lines into the progress bar. Video and audio are two downloads, and the bar covers both.
 4. **Finish.** Partial files go to a temp folder, and `yt-dlp` moves the final file to Downloads only when it is complete.
 
-Apps opened from Finder get a short `PATH`. Snag puts its own `bin` folder first, then the Homebrew folders. Without that, `yt-dlp` can't find `ffmpeg` and `deno`.
+Apps opened from Finder get a short `PATH`. Snag puts its own `bin` folder first, then the Homebrew folders. Without that, `yt-dlp` can't find `ffmpeg` and its JavaScript runtime (QuickJS in the DMG, `deno` from Homebrew in source builds).
 
 ## Project layout
 
@@ -148,7 +148,7 @@ Apps opened from Finder get a short `PATH`. Snag puts its own `bin` folder first
 | `main.swift` | The whole app: the download model, the `yt-dlp` calls and the SwiftUI views |
 | `icon.swift` | Draws the app icon in code and packs it into `AppIcon.icns` |
 | `build.sh` | Compiles the app, makes the icon, writes `Info.plist`, signs it and installs it to `~/Applications` |
-| `package.sh` | Downloads yt-dlp, ffmpeg and deno, builds the app with them inside and makes `Snag.dmg` |
+| `package.sh` | Downloads yt-dlp, ffmpeg and QuickJS, builds the app with them inside and makes `Snag.dmg` |
 | `web/server.py` | The web version's server. It uses only the Python standard library and runs `yt-dlp` with the same format rules as the app |
 | `web/index.html` | The web version's page |
 | `serve.sh` | Starts the web version |

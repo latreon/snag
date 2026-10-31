@@ -8,8 +8,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos15 main.swift -o "$APP/Contents/MacOS/Snag"
 swift icon.swift "$APP/Contents/Resources/AppIcon.icns"
-# package.sh downloads yt-dlp, ffmpeg and deno into vendor/bin. Without them the app uses Homebrew.
-[[ -d vendor/bin ]] && cp -R vendor/bin "$APP/Contents/Resources/bin" && cp vendor/ffmpeg.LICENSE "$APP/Contents/Resources/"
+# package.sh downloads yt-dlp, ffmpeg and QuickJS into vendor/bin. Without them the app uses Homebrew.
+[[ -d vendor/bin ]] && cp -R vendor/bin "$APP/Contents/Resources/bin" && cp vendor/ffmpeg.LICENSE vendor/qjs.LICENSE "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
