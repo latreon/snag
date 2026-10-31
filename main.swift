@@ -46,7 +46,7 @@ struct VideoInfo {
     let title: String
     let channel: String
     let duration: Int
-    let thumbnail: URL?
+    var thumbnail: URL?
     let qualities: [Quality]
 }
 
@@ -60,6 +60,7 @@ enum Stage: Equatable {
 final class Downloader: ObservableObject {
     @Published var link = ""
     @Published var info: VideoInfo?
+    @Published var preview: VideoInfo?
     @Published var selected: Quality?
     @Published var stage = Stage.idle
     @Published var progress = 0.0
@@ -70,12 +71,14 @@ final class Downloader: ObservableObject {
     private var fetchTask: Task<Void, Never>?
     private var process: Process?
 
-    // The release build ships yt-dlp, ffmpeg and deno inside the app. Source builds can use Homebrew.
+    // The release build ships yt-dlp, ffmpeg and QuickJS inside the app. Source builds can use Homebrew.
     nonisolated private static let bundledTools = Bundle.main.resourceURL!.appendingPathComponent("bin").path
 
     private static let tool = [bundledTools, "/opt/homebrew/bin", "/usr/local/bin"]
         .map { $0 + "/yt-dlp" }
         .first { FileManager.default.isExecutableFile(atPath: $0) }
+
+    private static let lastLinkKey = "lastLink"
 
     private static let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
 
@@ -91,24 +94,37 @@ final class Downloader: ObservableObject {
         link = text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // Opening Snag again skips a link it already looked up. The Paste button still pastes it.
+    func pasteNewLinkFromClipboard() {
+        let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != UserDefaults.standard.string(forKey: Self.lastLinkKey) else { return }
+        pasteFromClipboard()
+    }
+
     func fetch() {
         let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isYouTube(url), url != fetchedLink, !isBusy else { return }
         fetchedLink = url
+        UserDefaults.standard.set(url, forKey: Self.lastLinkKey)
         fetchTask?.cancel()
         info = nil
+        preview = nil
         stage = .loading
         fetchTask = Task {
+            async let json = Self.run(["-J", "--no-playlist", "--no-warnings", url])
+            if let preview = try? await Self.preview(url), !Task.isCancelled { self.preview = preview }
             do {
-                let json = try await Self.run(["-J", "--no-playlist", "--no-warnings", url])
+                var info = try Self.parse(await json)
                 guard !Task.isCancelled else { return }
-                let info = try Self.parse(json)
+                // The same thumbnail as the preview keeps the card from loading its image twice.
+                info.thumbnail = preview?.thumbnail ?? info.thumbnail
                 self.info = info
                 selected = info.qualities.first
                 stage = .ready
             } catch {
                 guard !Task.isCancelled else { return }
                 fetchedLink = ""
+                preview = nil
                 stage = .failed(error.localizedDescription)
             }
         }
@@ -201,6 +217,7 @@ final class Downloader: ObservableObject {
         link = ""
         fetchedLink = ""
         info = nil
+        preview = nil
         stage = .idle
     }
 
@@ -255,6 +272,23 @@ final class Downloader: ObservableObject {
         } onCancel: {
             process.terminate()
         }
+    }
+
+    // YouTube's oEmbed answers in a fraction of a second. It shows the video card while yt-dlp reads the qualities.
+    private static func preview(_ url: String) async throws -> VideoInfo {
+        var components = URLComponents(string: "https://www.youtube.com/oembed")!
+        components.queryItems = [URLQueryItem(name: "url", value: url), URLQueryItem(name: "format", value: "json")]
+        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AppError("Could not read this video.")
+        }
+        return VideoInfo(
+            title: json["title"] as? String ?? "Untitled",
+            channel: json["author_name"] as? String ?? "",
+            duration: 0,
+            thumbnail: (json["thumbnail_url"] as? String).flatMap(URL.init(string:)),
+            qualities: []
+        )
     }
 
     private static func parse(_ data: Data) throws -> VideoInfo {
@@ -333,9 +367,11 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 20) {
             header
             linkField
-            if let info = downloader.info {
-                VideoCard(info: info)
+            if let card = downloader.info ?? downloader.preview {
+                VideoCard(info: card)
                     .transition(.opacity.combined(with: .offset(y: 6)))
+            }
+            if let info = downloader.info {
                 QualityGrid(qualities: info.qualities, selected: $downloader.selected)
                     .disabled(downloader.isBusy)
                     .transition(.opacity.combined(with: .offset(y: 6)))
@@ -343,7 +379,7 @@ struct ContentView: View {
             } else if downloader.stage == .loading {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Looking up video…").foregroundStyle(.secondary)
+                    Text(downloader.preview == nil ? "Looking up video…" : "Loading qualities…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 80)
                 .transition(.opacity)
@@ -361,9 +397,10 @@ struct ContentView: View {
         .padding(.bottom, 28)
         .animation(.smooth(duration: 0.3), value: downloader.stage)
         .animation(.smooth(duration: 0.3), value: downloader.info?.title)
+        .animation(.smooth(duration: 0.3), value: downloader.preview?.title)
         .onAppear {
             // A link from the website can arrive first. Keep it over the clipboard.
-            if downloader.link.isEmpty { downloader.pasteFromClipboard() }
+            if downloader.link.isEmpty { downloader.pasteNewLinkFromClipboard() }
             isLinkFocused = true
         }
         .onChange(of: downloader.link) { downloader.fetch() }
