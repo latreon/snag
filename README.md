@@ -94,7 +94,7 @@ To use it from your phone or another computer on the same Wi-Fi:
 ./serve.sh lan
 ```
 
-It prints an address like `http://192.168.1.20:8080`. Open that on the other device. macOS may ask to allow incoming connections for Python. Anyone on your Wi-Fi can use it while it runs. Only use `lan` on networks you trust.
+It prints an address like `http://192.168.1.20:8080/?key=…`. Open that on the other device. The key is new each time the server starts, and devices without it get an error. macOS may ask to allow incoming connections for Python. The connection isn't encrypted, so someone on the same Wi-Fi could still read the key. Only use `lan` on networks you trust.
 
 Press Ctrl+C to stop the server. It deletes its temp files on the way out. The web version needs the same tools as the app (`yt-dlp` and `ffmpeg`) and Python 3, which comes with the Xcode Command Line Tools. It doesn't need the Mac app to be built.
 
