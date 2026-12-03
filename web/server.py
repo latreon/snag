@@ -1,5 +1,6 @@
 """Snag for the browser: a small local server that downloads YouTube videos with yt-dlp."""
 
+import ipaddress
 import json
 import os
 import re
@@ -47,6 +48,14 @@ def is_youtube(url):
     parts = urlparse(url)
     host = parts.hostname or ""
     return parts.scheme in ("http", "https") and (host in ("youtu.be", "youtube.com") or host.endswith(".youtube.com"))
+
+
+def is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
 
 
 def last_error(output):
@@ -187,8 +196,22 @@ def remove_old_jobs():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def is_trusted(self, is_api):
+        # A web page can point its own domain name at this server (DNS rebinding). Real visits use localhost or an IP address.
+        host = self.headers.get("Host", "")
+        hostname = urlparse("//" + host).hostname or ""
+        if hostname != "localhost" and not is_ip(hostname):
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and urlparse(origin).netloc != host:
+            return False
+        # Another site must not start or read downloads, even with a request that has no Origin header.
+        return not is_api or self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+
     def do_GET(self):
         parts = urlparse(self.path)
+        if not self.is_trusted(parts.path.startswith("/api/")):
+            return self.send_json({"error": "Open Snag from its own address."}, 403)
         segments = parts.path.strip("/").split("/")
         if parts.path in PAGES:
             self.send_page(PAGES[parts.path])
@@ -211,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "Not found."}, 404)
 
     def do_POST(self):
+        if not self.is_trusted(True):
+            return self.send_json({"error": "Open Snag from its own address."}, 403)
         segments = urlparse(self.path).path.strip("/").split("/")
         if segments == ["api", "jobs"]:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
