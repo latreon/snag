@@ -156,7 +156,8 @@ def follow_job(job, stream_count):
             job["timeLeft"] = parts[4] if ":" in parts[4] else ""
         elif line == "POST":
             job["stage"] = "finishing"
-        elif line.startswith("/"):
+        # Only a file inside the job folder may be sent, whatever else yt-dlp prints.
+        elif line.startswith("/") and Path(line).resolve().is_relative_to(job["folder"].resolve()):
             job["path"] = line
 
     code = job["process"].wait()

@@ -172,7 +172,7 @@ final class Downloader: ObservableObject {
                     self.timeLeft = parts[4].contains(":") ? parts[4] : ""
                 } else if line == "POST" {
                     self.stage = .finishing
-                } else if line.hasPrefix("/") {
+                } else if line.hasPrefix("/"), URL(fileURLWithPath: line).standardizedFileURL.path.hasPrefix(Self.downloads.path + "/") {
                     savedPath = line
                 }
             }
