@@ -85,7 +85,9 @@ final class Downloader: ObservableObject {
     var isBusy: Bool { stage == .downloading || stage == .finishing }
 
     static func isYouTube(_ text: String) -> Bool {
-        guard let host = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))?.host() else { return false }
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host()?.lowercased() else { return false }
         return host == "youtu.be" || host == "youtube.com" || host.hasSuffix(".youtube.com")
     }
 
@@ -172,7 +174,8 @@ final class Downloader: ObservableObject {
                     self.timeLeft = parts[4].contains(":") ? parts[4] : ""
                 } else if line == "POST" {
                     self.stage = .finishing
-                } else if line.hasPrefix("/"), URL(fileURLWithPath: line).standardizedFileURL.path.hasPrefix(Self.downloads.path + "/") {
+                } else if line.hasPrefix("/"),
+                          URL(fileURLWithPath: line).resolvingSymlinksInPath().path.hasPrefix(Self.downloads.resolvingSymlinksInPath().path + "/") {
                     savedPath = line
                 }
             }

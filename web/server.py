@@ -74,7 +74,10 @@ def look_up(url):
     result = subprocess.run([TOOL, "-J", "--no-playlist", "--no-warnings", "--", url], capture_output=True, text=True)
     if result.returncode != 0:
         raise AppError(last_error(result.stderr) or "Could not read this video.")
-    return parse(json.loads(result.stdout))
+    try:
+        return parse(json.loads(result.stdout))
+    except json.JSONDecodeError:
+        raise AppError("Could not read this video.")
 
 
 def parse(info):
@@ -170,9 +173,11 @@ def follow_job(job, stream_count):
             job["timeLeft"] = parts[4] if ":" in parts[4] else ""
         elif line == "POST":
             job["stage"] = "finishing"
-        # Only a file inside the job folder may be sent, whatever else yt-dlp prints.
-        elif line.startswith("/") and Path(line).resolve().is_relative_to(job["folder"].resolve()):
-            job["path"] = line
+        # Only a regular file inside the job folder may be sent, whatever else yt-dlp prints.
+        elif line.startswith("/"):
+            candidate = Path(line)
+            if not candidate.is_symlink() and candidate.resolve().is_relative_to(job["folder"].resolve()):
+                job["path"] = str(candidate)
 
     code = job["process"].wait()
     if job["stage"] == "cancelled":
@@ -248,10 +253,12 @@ class Handler(BaseHTTPRequestHandler):
             except AppError as error:
                 self.send_json({"error": str(error)}, 422)
         elif len(segments) == 3 and segments[:2] == ["api", "jobs"]:
-            job = jobs.get(segments[2])
-            if not job:
+            with jobs_lock:
+                job = jobs.get(segments[2])
+                snapshot = {key: job[key] for key in ("stage", "progress", "speed", "timeLeft", "error")} if job else None
+            if not snapshot:
                 return self.send_json({"error": "This download is gone. Start it again."}, 404)
-            self.send_json({key: job[key] for key in ("stage", "progress", "speed", "timeLeft", "error")})
+            self.send_json(snapshot)
         elif len(segments) == 4 and segments[:2] == ["api", "jobs"] and segments[3] == "file":
             self.send_download(segments[2])
         else:
@@ -264,20 +271,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "Open the address with the key that Snag printed in Terminal."}, 403)
         segments = urlparse(self.path).path.strip("/").split("/")
         if segments == ["api", "jobs"]:
-            length = int(self.headers.get("Content-Length", 0))
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                return self.send_json({"error": "Invalid request."}, 400)
             if not 0 <= length <= MAX_BODY_BYTES:
                 return self.send_json({"error": "This request is too large."}, 413)
-            with jobs_lock:
-                running = sum(job["process"].poll() is None for job in jobs.values())
-            if running >= MAX_RUNNING_JOBS:
-                return self.send_json({"error": "Snag is busy with other downloads. Try again when one finishes."}, 429)
-            body = json.loads(self.rfile.read(length) or b"{}")
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except json.JSONDecodeError:
+                return self.send_json({"error": "Invalid request."}, 400)
+            if not isinstance(body, dict):
+                return self.send_json({"error": "Invalid request."}, 400)
             url = str(body.get("url", "")).strip()
             format_id = str(body.get("formatId", ""))
             if not TOOL:
                 return self.send_json({"error": "yt-dlp is missing. Install it with: brew install yt-dlp"}, 500)
             if not is_youtube(url) or not FORMAT_ID.match(format_id):
                 return self.send_json({"error": "This is not a YouTube link."}, 400)
+            with jobs_lock:
+                running = sum(job["process"].poll() is None for job in jobs.values())
+                if running >= MAX_RUNNING_JOBS:
+                    return self.send_json({"error": "Snag is busy with other downloads. Try again when one finishes."}, 429)
             self.send_json({"id": start_job(url, format_id, bool(body.get("hasAudio")))})
         elif len(segments) == 4 and segments[:2] == ["api", "jobs"] and segments[3] == "cancel":
             remove_job(segments[2])
@@ -290,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", CONTENT_TYPES[path.suffix])
         self.send_header("Content-Length", str(len(content)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
 
@@ -298,14 +314,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(content)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
 
     def send_download(self, job_id):
-        job = jobs.get(job_id)
-        if not job or job["stage"] != "done":
-            return self.send_json({"error": "This download is not ready."}, 404)
-        path = Path(job["path"])
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if not job or job["stage"] != "done" or not job["path"]:
+                return self.send_json({"error": "This download is not ready."}, 404)
+            path = Path(job["path"])
+            folder = job["folder"]
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(folder.resolve()):
+            return self.send_json({"error": "This download is gone."}, 404)
         ascii_name = path.name.encode("ascii", "ignore").decode().replace('"', "") or "video" + path.suffix
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
