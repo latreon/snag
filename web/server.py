@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -18,6 +19,10 @@ from urllib.parse import parse_qs, quote, urlparse
 
 PORT = 8080
 JOB_LIFETIME = 3600
+MAX_RUNNING_JOBS = 3
+MAX_BODY_BYTES = 10_000
+# Other devices on the Wi-Fi need this key. It lives only as long as the server runs.
+LAN_KEY = secrets.token_urlsafe(16) if "lan" in sys.argv[1:] else None
 # Browsers can request a download link twice, so the file stays for a while after the first send.
 FILE_LIFETIME = 300
 WEB = Path(__file__).resolve().parent
@@ -208,10 +213,28 @@ class Handler(BaseHTTPRequestHandler):
         # Another site must not start or read downloads, even with a request that has no Origin header.
         return not is_api or self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
 
+    def has_key(self, query_key):
+        if not LAN_KEY or self.client_address[0] == "127.0.0.1":
+            return True
+        cookie_keys = [part.strip().removeprefix("snag_key=") for part in self.headers.get("Cookie", "").split(";")
+                       if part.strip().startswith("snag_key=")]
+        return any(secrets.compare_digest(key.encode(), LAN_KEY.encode()) for key in cookie_keys + [query_key])
+
     def do_GET(self):
         parts = urlparse(self.path)
         if not self.is_trusted(parts.path.startswith("/api/")):
             return self.send_json({"error": "Open Snag from its own address."}, 403)
+        query_key = parse_qs(parts.query).get("key", [""])[0]
+        if not self.has_key(query_key):
+            return self.send_json({"error": "Open the address with the key that Snag printed in Terminal."}, 403)
+        if LAN_KEY and query_key:
+            # Keeps the key in a cookie and out of the address bar and history.
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"snag_key={LAN_KEY}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Location", parts.path)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         segments = parts.path.strip("/").split("/")
         if parts.path in PAGES:
             self.send_page(PAGES[parts.path])
@@ -236,9 +259,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.is_trusted(True):
             return self.send_json({"error": "Open Snag from its own address."}, 403)
+        if not self.has_key(""):
+            return self.send_json({"error": "Open the address with the key that Snag printed in Terminal."}, 403)
         segments = urlparse(self.path).path.strip("/").split("/")
         if segments == ["api", "jobs"]:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= MAX_BODY_BYTES:
+                return self.send_json({"error": "This request is too large."}, 413)
+            with jobs_lock:
+                running = sum(job["process"].poll() is None for job in jobs.values())
+            if running >= MAX_RUNNING_JOBS:
+                return self.send_json({"error": "Snag is busy with other downloads. Try again when one finishes."}, 429)
+            body = json.loads(self.rfile.read(length) or b"{}")
             url = str(body.get("url", "")).strip()
             format_id = str(body.get("formatId", ""))
             if not TOOL:
@@ -299,8 +331,7 @@ def main():
     print(f"Snag is running at http://localhost:{PORT}")
     if host == "0.0.0.0":
         address = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
-        if address:
-            print(f"On your Wi-Fi, open http://{address}:{PORT}")
+        print(f"On your Wi-Fi, open http://{address or '<this Mac IP>'}:{PORT}/?key={LAN_KEY}")
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()
