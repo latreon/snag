@@ -26,7 +26,7 @@
 
 ## Download
 
-Get `Snag.dmg` from https://snag-steel-eta.vercel.app. It needs macOS 15 or newer and a Mac with Apple silicon. Everything Snag needs is inside the app, and you don't need Homebrew.
+Get `Snag.dmg` from [GitHub Releases](https://github.com/latreon/snag/releases/latest/download/Snag.dmg) or https://snag-steel-eta.vercel.app. It needs macOS 15 or newer and a Mac with Apple silicon. Everything Snag needs is inside the app, and you don't need Homebrew.
 
 1. Open `Snag.dmg` and drag Snag to Applications.
 2. Snag isn't notarized by Apple, and macOS blocks the first open. Open System Settings, go to Privacy & Security, and press **Open Anyway** next to Snag. You can also run:
