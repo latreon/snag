@@ -18,7 +18,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <dict>
     <key>CFBundleName</key><string>Snag</string>
     <key>CFBundleDisplayName</key><string>Snag</string>
-    <key>CFBundleIdentifier</key><string>local.farda.snag</string>
+    <key>CFBundleIdentifier</key><string>io.github.latreon.snag</string>
     <key>CFBundleExecutable</key><string>Snag</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
