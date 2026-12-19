@@ -111,7 +111,7 @@ final class Downloader: ObservableObject {
         preview = nil
         stage = .loading
         fetchTask = Task {
-            async let json = Self.run(["-J", "--no-playlist", "--no-warnings", url])
+            async let json = Self.run(["-J", "--no-playlist", "--no-warnings", "--", url])
             if let preview = try? await Self.preview(url), !Task.isCancelled { self.preview = preview }
             do {
                 var info = try Self.parse(await json)
@@ -146,7 +146,7 @@ final class Downloader: ObservableObject {
         } else {
             arguments += ["-f", "ba", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
         }
-        arguments.append(fetchedLink)
+        arguments += ["--", fetchedLink]
 
         let streamCount = selected.resolution == nil || selected.hasAudio ? 1.0 : 2.0
         var formatIds: [String] = []
