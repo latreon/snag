@@ -4,8 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 mkdir -p vendor/bin
+
+# Each file must match its pinned SHA-256, so a changed or swapped download stops the build.
+# To update a tool, change its URL and set the hash from: curl -fL <url> | shasum -a 256
+fetch() {
+  curl -fL -o "$1" "$2"
+  echo "$3  $1" | shasum -a 256 -c - || { rm -f "$1"; exit 1; }
+}
+
+YT_DLP=2026.11.23
 # The folder build of yt-dlp starts in a fraction of a second. The single-file build unpacks itself on every run.
-curl -fL -o vendor/yt-dlp.zip https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos.zip
+fetch vendor/yt-dlp.zip https://github.com/yt-dlp/yt-dlp/releases/download/$YT_DLP/yt-dlp_macos.zip 43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b
 rm -rf vendor/bin/_internal && unzip -oq vendor/yt-dlp.zip -d vendor/bin && mv vendor/bin/yt-dlp_macos vendor/bin/yt-dlp && rm vendor/yt-dlp.zip
 # The zip holds four copies of the Python library. Links to one copy make the DMG about 10 MB smaller.
 PYTHON=vendor/bin/_internal/Python.framework
@@ -14,12 +23,12 @@ rm -rf "$PYTHON/Python" "$PYTHON/Versions/Current" vendor/bin/_internal/Python
 ln -s "$VERSION" "$PYTHON/Versions/Current"
 ln -s Versions/Current/Python "$PYTHON/Python"
 ln -s Python.framework/Versions/Current/Python vendor/bin/_internal/Python
-curl -fL -o vendor/bin/ffmpeg https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64
-curl -fL -o vendor/ffmpeg.LICENSE https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/darwin-arm64.LICENSE
+fetch vendor/bin/ffmpeg https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64 a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584
+fetch vendor/ffmpeg.LICENSE https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/darwin-arm64.LICENSE cb48bf09a11f5fb576cddb0431c8f5ed0a60157a9ec942adffc13907cbe083f2
 # QuickJS solves the YouTube challenges like Deno does, at about 1 MB instead of 80 MB.
 rm -f vendor/bin/deno
-curl -fL -o vendor/bin/qjs https://github.com/quickjs-ng/quickjs/releases/download/v0.17.0/qjs-darwin-arm64
-curl -fL -o vendor/qjs.LICENSE https://raw.githubusercontent.com/quickjs-ng/quickjs/v0.17.0/LICENSE
+fetch vendor/bin/qjs https://github.com/quickjs-ng/quickjs/releases/download/v0.17.0/qjs-darwin-arm64 8be3ddfe3397d2e692e4e1e8972ee9d032a0a580505d2f8b4ea528cf1b651c11
+fetch vendor/qjs.LICENSE https://raw.githubusercontent.com/quickjs-ng/quickjs/v0.17.0/LICENSE 96f73f9d2a16c21a36b418f06073be26e7d6d5e7c1bc99756b21a4f2c74ef171
 printf -- '--no-js-runtimes\n--js-runtimes quickjs\n' > vendor/bin/yt-dlp.conf
 chmod +x vendor/bin/yt-dlp vendor/bin/ffmpeg vendor/bin/qjs
 
