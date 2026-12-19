@@ -1119,23 +1119,25 @@
     summary::-webkit-details-marker { display: none; }
 
     summary::after {
-      content: "+";
-      display: grid;
-      place-items: center;
+      content: "";
       flex: none;
       width: 32px;
       height: 32px;
       border-radius: 50%;
-      background: rgb(255 255 255 / 0.06);
+      background-color: rgb(255 255 255 / 0.06);
+      background-image:
+        linear-gradient(currentColor, currentColor),
+        linear-gradient(currentColor, currentColor);
+      background-position: center;
+      background-size: 12px 1.75px, 1.75px 12px;
+      background-repeat: no-repeat;
       color: var(--color-text-secondary);
-      font-size: 20px;
-      font-weight: 400;
       transition: rotate 200ms var(--ease-out), background-color 150ms ease, color 150ms ease;
     }
 
     details[open] summary::after {
       rotate: 45deg;
-      background: var(--color-text);
+      background-color: var(--color-text);
       color: var(--color-background);
     }
 
@@ -1332,6 +1334,7 @@
         <a href="#features">Features</a>
         <a href="#formats">Formats</a>
         <a href="#faq">FAQ</a>
+        <a href="https://github.com/latreon/snag">GitHub</a>
       </nav>
       <a class="button button-primary button-small" href="https://github.com/latreon/snag/releases/latest/download/Snag.dmg">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v13M6 11l6 6 6-6"/></svg>
@@ -1617,6 +1620,7 @@
             <li><a href="#features">Features</a></li>
             <li><a href="#formats">Formats</a></li>
             <li><a href="https://github.com/latreon/snag/releases/latest/download/Snag.dmg">Download</a></li>
+            <li><a href="https://github.com/latreon/snag">GitHub</a></li>
           </ul>
         </nav>
         <nav aria-labelledby="footer-help">
